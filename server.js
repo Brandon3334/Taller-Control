@@ -6,6 +6,12 @@ const { URL } = require('url');
 const PORT = Number(process.env.PORT) || 3000;
 const BOOSTR_API_KEY = process.env.BOOSTR_API_KEY || '';
 const ROOT = __dirname;
+const MAX_EXTERNAL_REQUESTS_PER_DAY = 5;
+const vehicleCache = new Map();
+let quotaState = {
+  date: getLocalDateKey(),
+  externalRequestCount: 0
+};
 const demoVehicles = {
   BTKL42: { plate: 'BT-KL-42', brand: 'Toyota', model: 'Corolla 2021', color: 'Blanco', year: 2021 },
   LKPS18: { plate: 'LK-PS-18', brand: 'Kia', model: 'Sportage 2020', color: 'Gris', year: 2020 },
@@ -21,6 +27,24 @@ const contentTypes = {
   '.json': 'application/json; charset=utf-8'
 };
 
+function getLocalDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function refreshDailyState() {
+  const currentDate = getLocalDateKey();
+  if (quotaState.date !== currentDate) {
+    quotaState = {
+      date: currentDate,
+      externalRequestCount: 0
+    };
+    vehicleCache.clear();
+  }
+}
+
 function sendJson(response, status, payload) {
   response.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -35,54 +59,138 @@ function normalizePlate(value) {
 
 function normalizeVehicle(data, plate) {
   const payload = data && data.data ? data.data : data;
-  const vehicle = payload && typeof payload === 'object' ? payload : {};
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return null;
+  }
+  const vehicle = payload;
   const brand = vehicle.brand && typeof vehicle.brand === 'object'
     ? vehicle.brand.name
     : vehicle.brand || vehicle.marca;
   const model = vehicle.model && typeof vehicle.model === 'object'
     ? vehicle.model.name
     : vehicle.model || vehicle.modelo;
+  const hasVehicleData = [
+    vehicle.licensePlate,
+    vehicle.plate,
+    vehicle.patente,
+    brand,
+    model,
+    vehicle.color,
+    vehicle.colorVehiculo,
+    vehicle.year,
+    vehicle.anio
+  ].some(Boolean);
+
+  if (!hasVehicleData) {
+    return null;
+  }
 
   return {
     plate: vehicle.licensePlate || vehicle.plate || vehicle.patente || plate,
-    brand: brand || 'No informado',
-    model: model || 'No informado',
-    color: vehicle.color || vehicle.colorVehiculo || 'No informado',
-    year: vehicle.year || vehicle.anio || 'No informado',
-    owner: vehicle.ownerName || vehicle.owner || vehicle.propietario || 'No informado',
-    source: 'boostr'
+    brand: brand || null,
+    model: model || null,
+    color: vehicle.color || vehicle.colorVehiculo || null,
+    year: vehicle.year || vehicle.anio || null,
+    source: 'boostr-api'
   };
 }
 
-async function queryBoostr(plate) {
-  if (!BOOSTR_API_KEY) {
-    const vehicle = demoVehicles[plate];
-    return vehicle
-      ? { ...vehicle, owner: 'Dato demo', source: 'api-local-demo' }
-      : {
-          plate,
-          brand: 'No informado',
-          model: 'Vehículo no registrado',
-          color: 'No informado',
-          year: 'No informado',
-          owner: 'Dato demo',
+function getDemoVehicle(plate) {
+  const vehicle = demoVehicles[plate];
+  return vehicle ? { ...vehicle, source: 'api-local-demo' } : null;
+}
+
+function getCachedVehicle(plate) {
+  refreshDailyState();
+  return vehicleCache.get(plate) || null;
+}
+
+function cacheVehicle(plate, vehicle) {
+  if (vehicle && vehicle.source === 'boostr-api') {
+    vehicleCache.set(plate, vehicle);
+  }
+  return vehicle;
+}
+
+function getFallbackResponse(plate, externalFailure) {
+  const vehicle = getDemoVehicle(plate);
+  return vehicle
+    ? { status: 200, payload: vehicle }
+    : {
+        status: externalFailure ? 503 : 404,
+        payload: {
+          error: externalFailure
+            ? 'No fue posible consultar el servicio externo y la patente no está disponible en el catálogo de demostración.'
+            : 'Patente no disponible en el catálogo de demostración.',
           source: 'api-local-demo'
-        };
+        }
+      };
+}
+
+async function queryBoostr(plate) {
+  refreshDailyState();
+
+  const cachedVehicle = getCachedVehicle(plate);
+  if (cachedVehicle) {
+    return { type: 'response', status: 200, payload: cachedVehicle };
   }
 
-  const response = await fetch(`https://api.boostr.cl/vehicle/${encodeURIComponent(plate)}.json`, {
-    headers: {
-      Accept: 'application/json',
-      'X-API-KEY': BOOSTR_API_KEY
-    },
-    signal: AbortSignal.timeout(5000)
-  });
-
-  if (!response.ok) {
-    throw new Error(`Boostr respondió con estado ${response.status}`);
+  if (!BOOSTR_API_KEY) {
+    const fallback = getFallbackResponse(plate, false);
+    return { type: 'response', ...fallback };
   }
 
-  return normalizeVehicle(await response.json(), plate);
+  if (quotaState.externalRequestCount >= MAX_EXTERNAL_REQUESTS_PER_DAY) {
+    const fallback = getFallbackResponse(plate, true);
+    return { type: 'fallback', ...fallback };
+  }
+
+  quotaState.externalRequestCount += 1;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+
+  try {
+    const response = await fetch(`https://api.boostr.cl/vehicle/${encodeURIComponent(plate)}.json`, {
+      headers: {
+        Accept: 'application/json',
+        'X-API-KEY': BOOSTR_API_KEY
+      },
+      signal: controller.signal
+    });
+
+    if (response.status === 404) {
+      return {
+        type: 'response',
+        status: 404,
+        payload: {
+          error: 'No se encontró información para la patente consultada.',
+          source: 'boostr-api'
+        }
+      };
+    }
+
+    if (!response.ok) {
+      return { type: 'fallback', ...getFallbackResponse(plate, true) };
+    }
+
+    let data;
+    try {
+      data = await response.json();
+    } catch (error) {
+      return { type: 'fallback', ...getFallbackResponse(plate, true) };
+    }
+
+    const vehicle = normalizeVehicle(data, plate);
+    if (!vehicle) {
+      return { type: 'fallback', ...getFallbackResponse(plate, true) };
+    }
+
+    return { type: 'response', status: 200, payload: cacheVehicle(plate, vehicle) };
+  } catch (error) {
+    return { type: 'fallback', ...getFallbackResponse(plate, true) };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function serveStatic(request, response) {
@@ -102,22 +210,25 @@ function serveStatic(request, response) {
   fs.createReadStream(filePath).pipe(response);
 }
 
+function isValidPlate(plate) {
+  return /^[A-Z0-9]{4,8}$/.test(plate);
+}
+
 const server = http.createServer(async (request, response) => {
   const requestUrl = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
 
   if (request.method === 'GET' && requestUrl.pathname === '/api/patentes') {
     const plate = normalizePlate(requestUrl.searchParams.get('patente'));
 
-    if (!plate || plate.length < 4) {
-      sendJson(response, 400, { error: 'Ingresa una patente chilena válida.' });
+    if (!isValidPlate(plate)) {
+      sendJson(response, 400, { error: 'Formato de patente inválido' });
       return;
     }
 
     try {
-      const vehicle = await queryBoostr(plate);
-      sendJson(response, 200, vehicle);
+      const result = await queryBoostr(plate);
+      sendJson(response, result.status, result.payload);
     } catch (error) {
-      console.error('Error consultando Boostr:', error.message);
       sendJson(response, 502, {
         error: 'No fue posible consultar la API de patentes.',
         code: 'UPSTREAM_API_ERROR'
