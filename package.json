@@ -1,0 +1,9 @@
+{
+  "name": "tallercontrol-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Demo universitaria de gestión de taller con consulta de patentes chilenas",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

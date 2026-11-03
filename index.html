@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TallerControl | Demo operativo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">TC</span><span>Taller<span>Control</span></span></div>
+      <div class="workspace-label">SUCURSAL ANTOFAGASTA</div>
+      <nav class="main-nav" aria-label="Navegación principal">
+        <button class="nav-item active" data-view="operations"><span class="nav-icon">▦</span> Operación</button>
+        <a class="nav-item" href="tracker.html"><span class="nav-icon">⌁</span> Tracker cliente</a>
+        <button class="nav-item" data-view="reception"><span class="nav-icon">＋</span> Nueva recepción</button>
+        <a class="nav-item" href="api-demo.html"><span class="nav-icon">⌁</span> Demo API patentes</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="status-dot"><span></span> Sistema operativo</div>
+        <button class="user-card" id="login-button"><div class="avatar">BJ</div><div><strong>Brandon J.</strong><small>Administrador · Sesión demo</small></div><span class="more">•••</span></button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="breadcrumb">TallerControl <span>/</span> <strong id="page-label">Operación</strong></div>
+        <div class="top-actions"><span class="live-pill"><i></i> Datos simulados</span><button class="icon-button" aria-label="Notificaciones">♧<b>3</b></button></div>
+      </header>
+
+      <section class="view active-view" id="operations-view">
+        <div class="page-heading"><div><p class="eyebrow">MARTES, 29 DE SEPTIEMBRE DE 2026</p><h1>Centro de operaciones</h1><p class="subtitle">Una mirada clara al estado de cada vehículo en patio.</p></div><button class="primary-button" data-view="reception"><span>＋</span> Nueva recepción</button></div>
+        <div class="metric-grid">
+          <article class="metric-card accent"><div class="metric-top"><span>Vehículos activos</span><span class="metric-icon">◉</span></div><strong>12</strong><small><em>+2</em> desde ayer</small></article>
+          <article class="metric-card"><div class="metric-top"><span>Listos para retiro</span><span class="metric-icon green">✓</span></div><strong>03</strong><small class="good">Sin retrasos críticos</small></article>
+          <article class="metric-card"><div class="metric-top"><span>En diagnóstico</span><span class="metric-icon yellow">⌁</span></div><strong>04</strong><small>Tiempo promedio: 1h 24m</small></article>
+          <article class="metric-card"><div class="metric-top"><span>Bahías ocupadas</span><span class="metric-icon red">▣</span></div><strong>07 <small class="of">/ 08</small></strong><small>87% de capacidad</small></article>
+        </div>
+        <div class="content-grid">
+          <section class="panel orders-panel"><div class="panel-heading"><div><h2>Órdenes en patio</h2><p>Actualización en tiempo real</p></div><div class="filter-actions"><button class="filter active">Todas <b>12</b></button><button class="filter">En espera <b>2</b></button><button class="filter">Urgentes <b>1</b></button></div></div><div class="order-list" id="order-list"></div></section>
+          <aside class="panel activity-panel"><div class="panel-heading"><div><h2>Actividad reciente</h2><p>Últimos movimientos del taller</p></div><span class="pulse">●</span></div><div class="activity-list"><div class="activity"><span class="activity-avatar orange">MG</span><div><strong>María González</strong><p>OT-1048 pasó a <b>En reparación</b></p><small>Hace 8 minutos</small></div></div><div class="activity"><span class="activity-avatar blue">RP</span><div><strong>Rodrigo Pérez</strong><p>Adjuntó 2 fotografías a <b>OT-1045</b></p><small>Hace 22 minutos</small></div></div><div class="activity"><span class="activity-avatar purple">NS</span><div><strong>Nibaldo Soto</strong><p>Marcó <b>OT-1041</b> para retiro</p><small>Hace 41 minutos</small></div></div><div class="activity"><span class="activity-avatar gray">TC</span><div><strong>TallerControl</strong><p>Tracker consultado por un cliente</p><small>Hace 1 hora</small></div></div></div><button class="text-button">Ver historial completo <span>→</span></button></aside>
+        </div>
+      </section>
+
+      <section class="view" id="reception-view"><div class="page-heading"><div><p class="eyebrow">INGRESO VEHICULAR</p><h1>Nueva recepción</h1><p class="subtitle">Crea una orden de trabajo en menos de dos minutos.</p></div><span class="step-badge">Paso 1 de 1</span></div><div class="reception-layout"><form class="panel reception-form" id="reception-form"><div class="form-section"><h2>Datos del cliente</h2><p>Información de contacto para actualizaciones.</p><div class="form-grid"><label>Nombre completo<input required value="Camila Rojas" /></label><label>RUT<input required value="18.456.789-2" /></label><label>Teléfono<input required value="+56 9 8765 4321" /></label><label>Correo electrónico<input type="email" required value="camila.rojas@email.com" /></label></div></div><div class="form-section"><h2>Datos del vehículo</h2><p>Identifica el vehículo y el motivo de visita.</p><div class="form-grid"><label>Patente<input name="plate" required value="BT-KL-42" /></label><label>Marca y modelo<input name="car" required value="Toyota Corolla 2021" /></label><label>Kilometraje<input name="mileage" required value="64.280 km" /></label><label>Motivo de ingreso<select name="service"><option>Mantenimiento preventivo</option><option>Falla mecánica</option><option>Revisión de frenos</option></select></label></div></div><div class="form-section"><h2>Checklist de ingreso</h2><p>Marca los elementos observados al recibir el vehículo.</p><div class="check-grid"><label class="check-item"><input type="checkbox" checked /> Nivel de combustible</label><label class="check-item"><input type="checkbox" checked /> Documentos del vehículo</label><label class="check-item"><input type="checkbox" /> Daños exteriores</label><label class="check-item"><input type="checkbox" checked /> Rueda de repuesto</label></div><textarea name="observations" placeholder="Observaciones iniciales">Mantención de 60.000 km solicitada por cliente.</textarea></div><div class="form-actions"><button class="secondary-button" type="button" data-view="operations">Cancelar</button><button class="primary-button" type="submit">Crear orden de trabajo <span>→</span></button></div></form><aside class="preview-card"><span class="preview-label">VISTA PREVIA</span><div class="car-illustration">◒</div><h3>Todo listo para comenzar</h3><p>Al crear la recepción se generará automáticamente un código de seguimiento para el cliente.</p><div class="preview-code"><small>CÓDIGO DE TRACKER</small><strong>Se generará al guardar</strong></div></aside></div></section>
+    </main>
+  </div>
+  <div class="modal-backdrop" id="order-modal" aria-hidden="true"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" id="close-modal" aria-label="Cerrar">×</button><div class="modal-kicker">ORDEN DE TRABAJO</div><h2 id="modal-title">Detalle de la orden</h2><div class="modal-order-summary" id="modal-summary"></div><div class="modal-grid"><label>Estado actual<select id="modal-state"><option>Recepcionado</option><option>En diagnóstico</option><option>En reparación</option><option>Pruebas de calidad</option><option>Listo para retiro</option></select></label><label>Bahía de trabajo<input id="modal-bay" /></label></div><label>Observación pública<textarea id="modal-note" placeholder="Escribe una actualización visible para el cliente"></textarea></label><div class="evidence-box"><div><strong>● Evidencia fotográfica</strong><small>Demo: archivos simulados para la presentación</small></div><button class="secondary-button" id="add-evidence" type="button">＋ Adjuntar foto</button></div><div class="evidence-preview" id="evidence-preview"></div><div class="modal-actions"><button class="secondary-button" id="cancel-modal" type="button">Cancelar</button><button class="primary-button" id="save-order" type="button">Guardar actualización <span>→</span></button></div></section></div>
+  <div class="login-backdrop" id="login-modal" aria-hidden="true"><section class="login-card" role="dialog" aria-modal="true"><span class="login-logo">TC</span><p class="eyebrow">ACCESO INTERNO</p><h2>Ingresa al taller</h2><p>Demo de autenticación para el equipo de recepción y patio.</p><label>Correo<input value="admin@tallercontrol.cl" /></label><label>Contraseña<input type="password" value="demo1234" /></label><button class="primary-button full" id="close-login" type="button">Ingresar al sistema <span>→</span></button><small class="demo-hint">Credenciales precargadas para la demostración.</small></section></div>
+  <div class="toast" id="toast"><span>✓</span><div><strong>Estado actualizado</strong><small>El tracker del cliente ya refleja el cambio.</small></div></div>
+  <script src="app.js"></script>
+</body>
+</html>
