@@ -123,10 +123,37 @@ let activeFilter = 'all';
 function loadOrders() {
   try {
     const storedOrders = localStorage.getItem('tallercontrol-orders');
-    return storedOrders ? JSON.parse(storedOrders) : seedOrders;
+    const stored = storedOrders ? JSON.parse(storedOrders) : seedOrders;
+    return stored.map(normalizeStoredOrder);
   } catch (error) {
-    return seedOrders;
+    return seedOrders.map(normalizeStoredOrder);
   }
+}
+
+function normalizeStoredOrder(order) {
+  const mileage = Number(order.mileage);
+  return {
+    ...order,
+    plate: normalizePlate(order.plate),
+    brand: order.brand || String(order.car || '').split(' ')[0] || 'No informado',
+    model: order.model || String(order.car || '').split(' ').slice(1).join(' ') || 'No informado',
+    mileage: Number.isFinite(mileage) && mileage >= 0 ? mileage : null,
+    trackingCode: order.trackingCode || order.id,
+    createdAt: order.createdAt || new Date().toISOString(),
+    bay: order.bay || 'Por asignar',
+    timeline: Array.isArray(order.timeline) && order.timeline.length
+      ? order.timeline
+      : [['', 'Vehículo recepcionado', 'Checklist de ingreso completado']]
+  };
+}
+
+function createTrackingCode() {
+  let trackingCode;
+  do {
+    const suffix = Math.random().toString(36).slice(2, 8).toUpperCase();
+    trackingCode = `TC-${new Date().getFullYear()}-${suffix}`;
+  } while (orders.some(order => order.trackingCode === trackingCode));
+  return trackingCode;
 }
 
 function saveOrders() {
@@ -227,7 +254,7 @@ function openOrder(index) {
   selectedOrderIndex = index;
   const order = orders[index];
   document.querySelector('#modal-title').textContent = `${order.id} · ${order.plate}`;
-  document.querySelector('#modal-summary').innerHTML = `<strong>${order.car}</strong><span>${order.service || 'Servicio automotriz'} · ${order.mechanic} · ${order.bay}</span>`;
+  document.querySelector('#modal-summary').innerHTML = `<strong>${order.car}</strong><span>Seguimiento: ${order.trackingCode || order.id}</span><span>${order.service || 'Servicio automotriz'} · ${order.mechanic} · ${order.bay}</span>`;
   document.querySelector('#modal-state').value = order.state;
   document.querySelector('#modal-bay').value = order.bay;
   document.querySelector('#modal-note').value = order.note;
@@ -270,7 +297,20 @@ document.querySelector('#reception-form').addEventListener('submit', async event
   event.preventDefault();
   const form = event.currentTarget;
   const plate = normalizePlate(form.elements.plate.value);
+  const formInputs = form.querySelectorAll('input');
+  const customerName = formInputs[0].value.trim();
+  const rut = formInputs[1].value.trim();
+  const phone = formInputs[2].value.trim();
+  const email = formInputs[3].value.trim();
   const car = form.elements.car.value.trim();
+  const carParts = car.split(/\s+/);
+  const brand = carParts.shift() || 'No informado';
+  const model = carParts.join(' ') || 'No informado';
+  const mileage = Number(form.elements.mileage.value.replace(/[^\d.-]/g, ''));
+  if (!plate || !Number.isInteger(mileage) || mileage < 0) {
+    showToast('El kilometraje debe ser un número entero igual o mayor que cero');
+    return;
+  }
   if (orders.some(order => normalizePlate(order.plate) === plate)) {
     showToast('La patente ya tiene una orden activa');
     return;
@@ -281,11 +321,24 @@ document.querySelector('#reception-form').addEventListener('submit', async event
 
   const nextNumber = Math.max(...orders.map(order => Number(order.id.replace('OT-', ''))), 1048) + 1;
   const newOrder = { id: `OT-${nextNumber}`, plate, car: resolvedCar || 'Vehículo sin registro', state: 'Recepcionado', key: 'diagnosis', mechanic: 'Sin asignar', bay: 'Por asignar', note: form.elements.observations.value.trim() || 'Recepción registrada. Pendiente de asignación técnica.', service: form.elements.service.value, mileage: form.elements.mileage.value.trim(), estimate: 'Por confirmar', updated: 'Ahora', timeline: [['Ahora', 'Vehículo recepcionado', 'Checklist de ingreso completado']] };
+  const createdAt = new Date().toISOString();
+  newOrder.trackingCode = createTrackingCode();
+  newOrder.customerName = customerName;
+  newOrder.rut = rut;
+  newOrder.phone = phone;
+  newOrder.email = email;
+  newOrder.brand = brand;
+  newOrder.model = model;
+  newOrder.car = car || resolvedCar || 'Vehículo sin registro';
+  newOrder.mileage = mileage;
+  newOrder.createdAt = createdAt;
+  newOrder.updated = createdAt;
+  newOrder.timeline = [[createdAt, 'Vehículo recepcionado', 'Checklist de ingreso completado']];
   orders.unshift(newOrder);
   saveOrders();
   renderOrders();
   showView('operations');
-  showToast(`${newOrder.id} creada correctamente`);
+  showToast(`${newOrder.id} creada correctamente. Código: ${newOrder.trackingCode}`);
 });
 
 const receptionPlateInput = document.querySelector('#reception-form input[name="plate"]');
