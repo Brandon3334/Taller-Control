@@ -4,6 +4,12 @@ const plateApiConfig = {
   timeoutMs: 5000
 };
 
+let lastPlateLookup = {
+  plate: '',
+  status: 'idle',
+  info: null
+};
+
 const seedVehicleCatalog = {
   'BT-KL-42': { plate: 'BT-KL-42', brand: 'Toyota', model: 'Corolla 2021', color: 'Blanco', year: 2021, owner: 'Camila Rojas' },
   'LK-PS-18': { plate: 'LK-PS-18', brand: 'Kia', model: 'Sportage 2020', color: 'Gris', year: 2020, owner: 'Ignacio Morales' },
@@ -57,22 +63,36 @@ function normalizePlateResponse(data, fallbackPlate) {
 async function fetchPlateInfo(plate) {
   const normalized = normalizePlate(plate);
   if (!normalized || normalized.length < 4) {
-    return null;
+    return { status: 'invalid', info: null };
+  }
+
+  if (lastPlateLookup.plate === normalized && lastPlateLookup.status !== 'idle') {
+    return lastPlateLookup;
   }
 
   if (!plateApiConfig.enabled) {
-    return buildMockPlateInfo(normalized);
+    lastPlateLookup = { plate: normalized, status: 'success', info: buildMockPlateInfo(normalized) };
+    return lastPlateLookup;
   }
 
+  let response;
   try {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), plateApiConfig.timeoutMs);
-    const response = await fetch(`${plateApiConfig.baseUrl}/patentes?patente=${encodeURIComponent(normalized)}`, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal
-    });
-    window.clearTimeout(timeout);
+    try {
+      response = await fetch(`${plateApiConfig.baseUrl}/patentes?patente=${encodeURIComponent(normalized)}`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal
+      });
+    } finally {
+      window.clearTimeout(timeout);
+    }
+
+    if (response.status === 404) {
+      lastPlateLookup = { plate: normalized, status: 'not-found', info: null };
+      return lastPlateLookup;
+    }
 
     if (!response.ok) {
       throw new Error(`Patente no disponible (${response.status})`);
@@ -80,10 +100,13 @@ async function fetchPlateInfo(plate) {
 
     const data = await response.json();
     const info = normalizePlateResponse(data, normalized);
-    return info || buildMockPlateInfo(normalized);
+    lastPlateLookup = info
+      ? { plate: normalized, status: 'success', info }
+      : { plate: normalized, status: 'error', info: null };
+    return lastPlateLookup;
   } catch (error) {
     console.warn('Fallo la consulta a la API de patentes:', error);
-    return buildMockPlateInfo(normalized);
+    return { plate: normalized, status: 'error', info: null };
   }
 }
 
@@ -93,19 +116,31 @@ async function hydrateFormFromPlate(input, form) {
     return;
   }
 
-  const info = await fetchPlateInfo(plate);
-  if (!info) {
+  const lookup = await fetchPlateInfo(plate);
+  if (normalizePlate(input.value) !== plate) {
+    return;
+  }
+
+  if (lookup.status === 'not-found') {
+    showToast('No se encontró información automática. Complete los datos del vehículo manualmente.');
+    return;
+  }
+
+  if (lookup.status !== 'success' || !lookup.info) {
+    showToast('No fue posible consultar la patente. Puede completar los datos manualmente.');
     return;
   }
 
   const carField = form?.elements?.car;
   if (carField && !carField.value.trim()) {
-    const brandModel = [info.brand, info.model].filter(Boolean).join(' ');
-    carField.value = brandModel || 'Vehículo sin registro';
+    const brandModel = [lookup.info.brand, lookup.info.model].filter(Boolean).join(' ');
+    if (brandModel) {
+      carField.value = brandModel;
+    }
   }
 
-  if (form?.elements?.mileage && !form.elements.mileage.value.trim()) {
-    form.elements.mileage.value = 'Kilometraje por registrar';
+  if (form?.elements?.mileage && !form.elements.mileage.value.trim() && lookup.info.mileage != null) {
+    form.elements.mileage.value = lookup.info.mileage;
   }
 }
 
@@ -316,8 +351,12 @@ document.querySelector('#reception-form').addEventListener('submit', async event
     return;
   }
 
-  const plateInfo = await fetchPlateInfo(plate);
-  const resolvedCar = car || `${plateInfo?.brand || 'Vehículo'} ${plateInfo?.model || ''}`.trim();
+  const lookup = lastPlateLookup.plate === plate
+    ? lastPlateLookup
+    : await fetchPlateInfo(plate);
+  const resolvedCar = car || (lookup.status === 'success' && lookup.info
+    ? [lookup.info.brand, lookup.info.model].filter(Boolean).join(' ')
+    : '');
 
   const nextNumber = Math.max(...orders.map(order => Number(order.id.replace('OT-', ''))), 1048) + 1;
   const newOrder = { id: `OT-${nextNumber}`, plate, car: resolvedCar || 'Vehículo sin registro', state: 'Recepcionado', key: 'diagnosis', mechanic: 'Sin asignar', bay: 'Por asignar', note: form.elements.observations.value.trim() || 'Recepción registrada. Pendiente de asignación técnica.', service: form.elements.service.value, mileage: form.elements.mileage.value.trim(), estimate: 'Por confirmar', updated: 'Ahora', timeline: [['Ahora', 'Vehículo recepcionado', 'Checklist de ingreso completado']] };
@@ -343,6 +382,19 @@ document.querySelector('#reception-form').addEventListener('submit', async event
 
 const receptionPlateInput = document.querySelector('#reception-form input[name="plate"]');
 if (receptionPlateInput) {
+  receptionPlateInput.addEventListener('input', () => {
+    const plate = normalizePlate(receptionPlateInput.value);
+    if (plate !== lastPlateLookup.plate) {
+      lastPlateLookup = { plate, status: 'idle', info: null };
+      const form = receptionPlateInput.form;
+      if (form?.elements?.car) {
+        form.elements.car.value = '';
+      }
+      if (form?.elements?.mileage) {
+        form.elements.mileage.value = '';
+      }
+    }
+  });
   receptionPlateInput.addEventListener('blur', () => {
     const form = document.querySelector('#reception-form');
     hydrateFormFromPlate(receptionPlateInput, form);
