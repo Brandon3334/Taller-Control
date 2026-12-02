@@ -1,22 +1,22 @@
 # Informe técnico de cambios y mejoras — TallerControl
 
-**Fecha:** 24 de noviembre de 2026<br>
+**Fecha:** 2 de diciembre de 2026<br>
 **Propósito:** entregar al equipo un resumen verificable de los cambios realizados en el código, las pruebas ejecutadas y las limitaciones que deben reflejarse en el informe y la presentación final.<br>
 **Responsable:** completar con el nombre de quien implementó y validó el código.
 
 ## 1. Resumen ejecutivo
 
-Se fortaleció el prototipo TallerControl para que el flujo de órdenes no dependa únicamente del almacenamiento del navegador. La aplicación ahora usa un servidor HTTP nativo de Node.js, guarda las órdenes en un archivo JSON del servidor, protege las operaciones administrativas con autenticación y permite consultar el avance desde el Tracker mediante patente y código de seguimiento.
+Se fortaleció el prototipo TallerControl para que el flujo de órdenes no dependa únicamente del almacenamiento del navegador. La aplicación usa un servidor HTTP nativo de Node.js, guarda órdenes localmente en un archivo JSON durante el desarrollo y puede usar PostgreSQL mediante `DATABASE_URL` en producción. Las operaciones administrativas están protegidas con autenticación y el Tracker consulta mediante patente y código de seguimiento.
 
 También se mantuvieron y documentaron las funciones del asistente administrativo: reglas locales, sugerencias operativas, referencias de mantención y estimaciones de precios de demostración. La conexión con un proveedor de lenguaje generativo es opcional; el funcionamiento real de un proveedor externo no se validó con una clave de servicio.
 
-La suite automatizada terminó con **13 pruebas aprobadas**. Los resultados corresponden a un prototipo local y no demuestran, por sí solos, operación en un taller real ni un nivel TRL específico.
+La suite automatizada terminó con **15 pruebas aprobadas**. Los resultados corresponden a un prototipo de demostración y no demuestran, por sí solos, operación en un taller real ni un nivel TRL específico. La conexión real con Neon y el despliegue de Render aún requieren completar la configuración de cuentas y variables.
 
 ## 2. Situación técnica abordada
 
 En la versión revisada inicialmente, las órdenes de trabajo se conservaban principalmente en `localStorage`. Aunque existían componentes de servidor y del asistente, el ciclo de órdenes no contaba con persistencia compartida del lado del servidor ni con autenticación obligatoria en todas las operaciones administrativas. Esto limitaba la continuidad entre sesiones y la privacidad de la consulta pública.
 
-Los cambios se enfocaron en esas brechas sin incorporar dependencias npm nuevas y procurando conservar el flujo visual ya existente.
+Los cambios se enfocaron en esas brechas y conservaron el flujo visual ya existente. Se añadió `pg` para conectar el servidor con PostgreSQL.
 
 ## 3. Arquitectura implementada
 
@@ -24,19 +24,21 @@ El flujo técnico actual es:
 
 1. El navegador presenta el panel administrativo y el Tracker público.
 2. El servidor de Node.js recibe las solicitudes HTTP y expone las API.
-3. Las órdenes se leen y escriben en `data/ordenes.json` (o en la ruta indicada por `ORDERS_FILE`).
+3. En desarrollo, las órdenes se leen y escriben en `data/ordenes.json` (o en la ruta indicada por `ORDERS_FILE`). En producción se guardan en PostgreSQL, configurado mediante `DATABASE_URL`.
 4. El servidor entrega al Tracker una proyección limitada de la orden, no el registro administrativo completo.
 
-El servidor utiliza el módulo HTTP nativo de Node.js; **no está implementado con Express**. El archivo JSON permite persistir datos entre reinicios del mismo servidor, pero **no es una base de datos**, no sincroniza instalaciones distintas y no incluye respaldo automático.
+El servidor utiliza el módulo HTTP nativo de Node.js; **no está implementado con Express**. El modo local conserva el JSON entre reinicios del mismo servidor. El adaptador de producción almacena el listado de órdenes en un campo JSONB de PostgreSQL. El plan gratuito de Render suspende el servicio inactivo; Neon Free conserva la base independientemente del ciclo de vida del servidor, dentro de sus cuotas.
 
 ## 4. Cambios realizados
 
 ### 4.1 Persistencia y ciclo de vida de órdenes
 
-- Se agregó almacenamiento de órdenes en `data/ordenes.json`.
-- Las lecturas y escrituras se serializan para evitar que operaciones simultáneas sobrescriban cambios.
-- Las escrituras se preparan en un archivo temporal y luego se renombran para reducir el riesgo de dejar el archivo de datos parcialmente escrito.
-- Se agregó una migración única de las órdenes heredadas del navegador: al iniciar sesión, el panel intenta importarlas si todavía no existe el archivo del servidor. Después de cargar correctamente las órdenes del servidor, elimina la copia antigua `localStorage`.
+- Se mantuvo almacenamiento JSON local en `data/ordenes.json` y se agregó un adaptador PostgreSQL en `order-store.js`.
+- En producción se crea automáticamente una tabla PostgreSQL que guarda el listado JSONB, con las mismas validaciones y límite de 100 órdenes.
+- Las lecturas y escrituras se serializan en el proceso para evitar que operaciones simultáneas sobrescriban cambios.
+- Las escrituras del modo local se preparan en un archivo temporal y luego se renombran; PostgreSQL realiza el reemplazo mediante una operación `UPSERT`.
+- Se agregó una migración única de las órdenes heredadas del navegador: al iniciar sesión, el panel intenta importarlas si el almacenamiento del servidor está vacío. Después de cargar correctamente las órdenes del servidor, elimina la copia antigua `localStorage`.
+- Producción requiere `DATABASE_URL`; si falta, el servidor no usa silenciosamente el almacenamiento local efímero.
 - El panel obtiene, crea y actualiza órdenes mediante la API; el navegador ya no es la fuente principal de persistencia.
 - Se valida el formato de órdenes, los estados admitidos, los campos modificables, los límites numéricos y el formato de los datos recibidos.
 - Se evita crear una orden activa duplicada para la misma patente y se limita esta demo a 100 órdenes.
@@ -95,18 +97,19 @@ API administrativa de órdenes:
 - Se escapan valores dinámicos del Tracker para reducir el riesgo de insertar HTML no confiable.
 - La interfaz muestra que los cambios se guardan en el servidor y etiqueta el dato solicitado al cliente como “Código de seguimiento”.
 - La evidencia fotográfica que aparece en la interfaz continúa siendo simulada: no se implementó carga real de archivos.
-- Se actualizó el [README.md](./README.md), el ejemplo de configuración y las reglas de exclusión para datos locales.
+- Se actualizó el [README.md](./README.md), el ejemplo de configuración, las reglas de exclusión para datos locales y el Blueprint gratuito de Render.
 - No se añadieron dependencias npm.
 
 ### Archivos principales
 
-- [server.js](./server.js): servidor HTTP, autenticación, API de órdenes y Tracker, persistencia, sanitización y asistente.
+- [server.js](./server.js): servidor HTTP, autenticación, API de órdenes y Tracker, sanitización y asistente.
+- [order-store.js](./order-store.js): almacenamiento local atómico y adaptador PostgreSQL.
 - [app.js](./app.js): sesión del panel, migración inicial y operaciones de órdenes mediante API.
 - [tracker.js](./tracker.js) y [tracker.html](./tracker.html): consulta pública por patente y código, con renderizado escapado.
 - [index.html](./index.html) y [styles.css](./styles.css): panel y presentación de los cambios guardados en el servidor.
 - [assistant/rules.js](./assistant/rules.js), [assistant/prices.js](./assistant/prices.js) y [assistant/historial-demo.js](./assistant/historial-demo.js): reglas, referencias y datos simulados del asistente.
 - [test/assistant.test.js](./test/assistant.test.js): suite de pruebas automatizadas.
-- [README.md](./README.md), [.env.example](./.env.example), [.gitignore](./.gitignore) y [package.json](./package.json): documentación, configuración de ejemplo, exclusiones y comando de pruebas.
+- [README.md](./README.md), [.env.example](./.env.example), [.gitignore](./.gitignore), [package.json](./package.json), [package-lock.json](./package-lock.json) y [render.yaml](./render.yaml): documentación, dependencias, configuración y despliegue.
 
 ## 5. Validación ejecutada
 
@@ -118,7 +121,7 @@ Comando usado en Windows:
 npm.cmd test
 ```
 
-**Resultado final: 13 pruebas aprobadas, 0 fallidas.** La suite comprueba:
+**Resultado final: 15 pruebas aprobadas, 0 fallidas.** La suite comprueba:
 
 1. Disponibilidad del servidor de pruebas.
 2. Lista blanca de archivos estáticos.
@@ -133,6 +136,10 @@ npm.cmd test
 11. Funcionamiento del catálogo de demostración de patentes.
 12. Límite de intentos de inicio de sesión.
 13. Cierre del servidor de pruebas.
+14. Persistencia JSONB y creación del esquema mediante un pool PostgreSQL simulado.
+15. Requerimiento de `DATABASE_URL` en producción.
+
+La suite no abre una conexión real a Neon ni certifica el despliegue remoto.
 
 También se ejecutó `node --check` sobre los archivos JavaScript principales y los archivos de pruebas.
 
@@ -148,12 +155,12 @@ La implementación aporta evidencia técnica, pero no equivale a que todos los s
 |---|---|---|
 | **3.1.1.1 — Documentación final y manuales** | El README y este informe técnico describen ejecución, configuración, arquitectura, funciones y límites. | No sustituyen por sí solos un manual de usuario, instalación y mantención en la estructura solicitada. El equipo debe elaborar o completar esos manuales según corresponda. |
 | **3.1.1.2 — Formato establecido** | El informe técnico está organizado para facilitar su traspaso. | El archivo está en Markdown y no demuestra que se haya utilizado la plantilla/formato oficial. El compañero debe adaptar el contenido al formato entregado por el curso. |
-| **3.1.2.3 — Resultados, arquitectura, infraestructura y metodología** | El sistema permite describir una arquitectura de navegador → servidor Node.js HTTP → archivo JSON local, además de presentar pruebas y un flujo funcional. | Se necesitan diagramas claros de arquitectura e infraestructura y una explicación de la metodología realmente utilizada. No afirmar que hubo una metodología formal específica si el equipo no la aplicó. |
+| **3.1.2.3 — Resultados, arquitectura, infraestructura y metodología** | El sistema permite describir una arquitectura de navegador → servidor Node.js HTTP → JSON local en desarrollo o PostgreSQL en producción, además de presentar pruebas y un flujo funcional. | Se necesitan diagramas claros de arquitectura e infraestructura y una explicación de la metodología realmente utilizada. No afirmar que hubo una metodología formal específica si el equipo no la aplicó. |
 | **3.1.2.4 — Coherencia con objetivos iniciales** | Persistencia de órdenes, acceso administrativo y seguimiento público son resultados concretos que pueden vincularse con objetivos del proyecto. | Hay que contrastarlos uno por uno con los objetivos aprobados originalmente; esos objetivos deben copiarse desde la propuesta oficial, no reconstruirse de memoria. |
 | **3.1.3.5 — Buenas prácticas** | Hay validación de entradas, autenticación en servidor, lista blanca de archivos públicos, protección de datos del Tracker, sanitización, límites, escritura segura del archivo y pruebas automatizadas. | El informe debe explicar por qué estas prácticas son útiles y citar las pruebas realizadas; la suite no es una auditoría de seguridad ni certificación de producción. |
 | **3.1.3.6 — Utilidad para el negocio** | La demo representa recepción/gestión de órdenes, actualización de estados y consulta del avance por el cliente. Esto puede reducir consultas manuales y dar visibilidad del servicio. | Presentar el beneficio como utilidad potencial del prototipo. No afirmar ahorros, satisfacción o mejoras operativas medidas si no se evaluaron con un taller. |
 | **3.1.4.7 — Fluidez y coherencia al responder** | El código y las pruebas dan material técnico para explicar el funcionamiento. | Depende de la exposición oral: requiere ensayo, claridad y respuestas concisas. No se puede verificar solo inspeccionando el código. |
-| **3.1.4.8 — Respuestas técnicas sólidas y formales** | Se pueden fundamentar respuestas con la arquitectura, autenticación, persistencia, privacidad, pruebas y límites documentados. | El equipo debe preparar y ensayar respuestas técnicas. Explicar con precisión que la persistencia es JSON local, que el asistente usa reglas por defecto y que el proveedor generativo real no fue validado. |
+| **3.1.4.8 — Respuestas técnicas sólidas y formales** | Se pueden fundamentar respuestas con la arquitectura, autenticación, persistencia, privacidad, pruebas y límites documentados. | El equipo debe preparar y ensayar respuestas técnicas. Explicar que localmente se usa JSON y en Render se requiere PostgreSQL, que Render Free suspende servicios inactivos y que el proveedor generativo real no fue validado. |
 | **3.1.5.9 — Elementos diferenciadores e innovación** | El Tracker de autoservicio y el asistente de apoyo operativo son elementos que pueden presentarse como diferenciadores del prototipo. | Para argumentar que son innovadores “respecto a lo existente en el mercado”, el compañero debe compararlos con alternativas reales. El código por sí solo no demuestra esa comparación; tampoco se debe anunciar IA generativa activa sin probarla. |
 | **3.1.5.10 — Juicio profesional sobre valor al negocio** | Las funciones y pruebas permiten describir el valor esperado y sus límites. | La conclusión profesional debe basarse en resultados y evidencia, diferenciando beneficios esperados de beneficios medidos. La validación en operación real sigue pendiente. |
 | **3.1.6.11 — Roles y tareas del equipo** | El trabajo realizado permite identificar una contribución técnica concreta de desarrollo y pruebas. | El equipo debe consignar integrantes, roles y tareas reales según sus capacidades. El usuario administrador del sistema no es lo mismo que los roles de los integrantes. |
@@ -167,15 +174,17 @@ En los subcriterios compartidos no se indica explícitamente un objetivo TRL 6 o
 
 ## 7. Límites y trabajo pendiente
 
-- El almacenamiento es un archivo JSON local, no una base de datos administrada.
-- No hay copias de seguridad automáticas, despliegue cloud ni sincronización entre instalaciones distintas.
+- El almacenamiento local usa JSON; el modo de despliegue usa PostgreSQL y requiere configurar `DATABASE_URL`.
+- Render Free suspende el servicio después de inactividad; la primera solicitud posterior puede tardar cerca de un minuto. Neon Free también tiene cuotas y escala su cómputo a cero al quedar inactivo.
+- El despliegue automático no queda habilitado cuando Render se conecta únicamente mediante la URL de un repositorio público.
+- La configuración y las pruebas no sustituyen una validación con una base Neon real ni una revisión de respaldos y recuperación.
 - No hay administración de varios usuarios o roles internos del taller; existe una cuenta administrativa.
 - No hay notificaciones por correo ni carga real de fotografías.
 - No se validó el sistema durante una operación real y sostenida en un taller.
 - El proveedor de lenguaje generativo no fue probado con credenciales reales; el modo local es el respaldo disponible.
 - Si no se configura `SESSION_SECRET` en el entorno del proceso, el servidor genera uno aleatorio al iniciarse y los tokens anteriores dejan de servir al reiniciar.
 - Node.js no carga automáticamente el archivo `.env` en este proyecto; las variables deben definirse en el entorno antes de iniciar el servidor.
-- Aunque el Tracker filtra la respuesta pública, el archivo administrativo local conserva datos de cliente para la gestión de la orden. No deben usarse datos reales en la demo.
+- Aunque el Tracker filtra la respuesta pública, el almacenamiento administrativo conserva datos de cliente para la gestión de la orden. No deben usarse datos reales en la demo.
 - La prueba local de privacidad no sustituye una auditoría de seguridad ni certifica que el sistema sea apto para producción.
 
 ## 8. Preparación de la demostración
@@ -199,4 +208,4 @@ Flujo sugerido para mostrar:
 
 ## 9. Texto base para incorporar al informe del equipo
 
-> En la etapa final se fortaleció el prototipo TallerControl incorporando persistencia de órdenes en el servidor mediante un archivo JSON local, autenticación administrativa con tokens JWT y operaciones de consulta, creación y actualización protegidas. Se habilitó un Tracker público que consulta por patente y código de seguimiento y entrega únicamente información destinada al cliente. También se mantuvo el asistente administrativo con reglas locales y una integración generativa opcional, con validación del contexto y retorno al motor local cuando el proveedor no está disponible. La implementación se verificó con 13 pruebas automatizadas y una prueba manual del flujo de órdenes y seguimiento. El alcance corresponde a una demostración local: no incluye base de datos administrada, respaldos automáticos, roles múltiples ni validación sostenida en un taller real.
+> En la etapa final se fortaleció el prototipo TallerControl incorporando autenticación administrativa con tokens JWT, operaciones protegidas de órdenes y un Tracker público que consulta por patente y código de seguimiento y entrega únicamente información destinada al cliente. El almacenamiento local utiliza un archivo JSON; la configuración de despliegue permite persistir órdenes en PostgreSQL mediante `DATABASE_URL`. También se mantuvo el asistente administrativo con reglas locales y una integración generativa opcional. La suite automatizada cuenta con 15 pruebas, pero la conexión real a Neon y el despliegue en Render aún requieren validación. El alcance es de demostración: Render Free suspende servicios inactivos y no se ha validado operación sostenida en un taller real.

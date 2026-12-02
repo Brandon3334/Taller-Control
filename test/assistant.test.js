@@ -8,6 +8,8 @@ const path = require('node:path');
 process.env.ADMIN_USER = 'admin-test@example.invalid';
 process.env.ADMIN_PASSWORD = 'test-password-only';
 process.env.SESSION_SECRET = 'test-session-secret-not-for-production';
+process.env.NODE_ENV = 'test';
+delete process.env.DATABASE_URL;
 const testStoreDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tallercontrol-test-'));
 process.env.ORDERS_FILE = path.join(testStoreDirectory, 'ordenes.json');
 delete process.env.LLM_API_KEY;

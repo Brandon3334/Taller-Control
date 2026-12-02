@@ -5,11 +5,17 @@ const crypto = require('crypto');
 const { URL } = require('url');
 const rules = require('./assistant/rules');
 const visitHistory = require('./assistant/historial-demo');
+const { createOrderStore } = require('./order-store');
 
 const PORT = Number(process.env.PORT) || 3000;
 const BOOSTR_API_KEY = process.env.BOOSTR_API_KEY || '';
 const ROOT = __dirname;
 const ORDERS_FILE = process.env.ORDERS_FILE || path.join(ROOT, 'data', 'ordenes.json');
+const orderStore = createOrderStore({
+  databaseUrl: process.env.DATABASE_URL,
+  filePath: ORDERS_FILE,
+  requireDatabase: process.env.NODE_ENV === 'production'
+});
 const MAX_BODY_BYTES = 100 * 1024;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
@@ -217,36 +223,16 @@ function normalizeStoredOrder(value) {
   };
 }
 
-async function readOrdersFromDisk() {
-  let contents;
-  try {
-    contents = await fs.promises.readFile(ORDERS_FILE, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  }
-  let data;
-  try {
-    data = JSON.parse(contents);
-  } catch (error) {
-    throw new Error('El archivo de órdenes no contiene JSON válido.');
-  }
-  if (!Array.isArray(data) || data.length > 100) throw new Error('El archivo de órdenes debe contener una lista válida de hasta 100 registros.');
+async function readOrdersFromStore() {
+  const data = await orderStore.readOrders();
+  if (!Array.isArray(data) || data.length > 100) throw new Error('El almacenamiento debe contener una lista válida de hasta 100 órdenes.');
   const orders = data.map(normalizeStoredOrder);
-  if (orders.some(order => !order)) throw new Error('El archivo de órdenes contiene registros inválidos.');
+  if (orders.some(order => !order)) throw new Error('El almacenamiento contiene órdenes inválidas.');
   return orders;
 }
 
-async function writeOrdersToDisk(orders) {
-  await fs.promises.mkdir(path.dirname(ORDERS_FILE), { recursive: true });
-  const temporaryFile = `${ORDERS_FILE}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  try {
-    await fs.promises.writeFile(temporaryFile, `${JSON.stringify(orders, null, 2)}\n`, { mode: 0o600 });
-    await fs.promises.rename(temporaryFile, ORDERS_FILE);
-  } catch (error) {
-    await fs.promises.rm(temporaryFile, { force: true }).catch(() => {});
-    throw error;
-  }
+async function writeOrdersToStore(orders) {
+  await orderStore.writeOrders(orders);
 }
 
 function withOrderStore(operation) {
@@ -359,7 +345,7 @@ function checkLoginLimit(ip) {
 }
 
 function reportOrderStoreError(response, error) {
-  console.error('[ordenes] No fue posible acceder al almacenamiento local:', error.message);
+  console.error('[ordenes] No fue posible acceder al almacenamiento:', error.message);
   sendJson(response, 500, { error: 'No fue posible acceder a las órdenes guardadas.' });
 }
 
@@ -370,7 +356,7 @@ async function handleOrderCollection(request, response) {
   }
   if (request.method === 'GET') {
     try {
-      const orders = await withOrderStore(readOrdersFromDisk);
+      const orders = await withOrderStore(readOrdersFromStore);
       sendJson(response, 200, { ordenes: orders });
     } catch (error) {
       reportOrderStoreError(response, error);
@@ -409,7 +395,7 @@ async function handleOrderCollection(request, response) {
 
   try {
     const result = await withOrderStore(async () => {
-      const orders = await readOrdersFromDisk();
+      const orders = await readOrdersFromStore();
       if (orders.length >= 100) {
         return { status: 409, error: 'Se alcanzó el máximo de 100 órdenes para esta demo.' };
       }
@@ -450,7 +436,7 @@ async function handleOrderCollection(request, response) {
       });
       if (!order) return { status: 400, error: 'Los datos de la orden no son válidos.' };
       orders.unshift(order);
-      await writeOrdersToDisk(orders);
+      await writeOrdersToStore(orders);
       return { status: 201, order };
     });
     if (result.error) {
@@ -482,13 +468,8 @@ async function handleOrderMigration(request, response) {
   }
   try {
     const migrated = await withOrderStore(async () => {
-      try {
-        await fs.promises.access(ORDERS_FILE);
-        return false;
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-      await writeOrdersToDisk(orders);
+      if (await orderStore.hasOrders()) return false;
+      await writeOrdersToStore(orders);
       return true;
     });
     sendJson(response, 200, { migrada: migrated });
@@ -515,7 +496,7 @@ async function handleOrderReset(request, response) {
     return;
   }
   try {
-    await withOrderStore(() => writeOrdersToDisk(orders));
+    await withOrderStore(() => writeOrdersToStore(orders));
     sendJson(response, 200, { ordenes: orders });
   } catch (error) {
     reportOrderStoreError(response, error);
@@ -557,7 +538,7 @@ async function handleOrderUpdate(request, response, orderId) {
   }
   try {
     const result = await withOrderStore(async () => {
-      const orders = await readOrdersFromDisk();
+      const orders = await readOrdersFromStore();
       const order = orders.find(item => item.id === orderId);
       if (!order) return null;
       if (Object.hasOwn(body, 'estado')) {
@@ -571,7 +552,7 @@ async function handleOrderUpdate(request, response, orderId) {
       order.updated = now;
       if (Object.hasOwn(body, 'estado')) order.stateSince = now;
       order.timeline = [...order.timeline, [now, order.state, order.note]].slice(-50);
-      await writeOrdersToDisk(orders);
+      await writeOrdersToStore(orders);
       return order;
     });
     if (!result) {
@@ -592,7 +573,7 @@ async function handlePublicTracker(request, response, requestUrl) {
     return;
   }
   try {
-    const orders = await withOrderStore(readOrdersFromDisk);
+    const orders = await withOrderStore(readOrdersFromStore);
     const order = orders.find(item => item.plate === plate && item.trackingCode === trackingCode);
     if (!order) {
       sendJson(response, 404, { error: 'No encontramos esa orden. Revisa la patente y el código entregado por el taller.' });
