@@ -16,9 +16,9 @@ Demo universitaria para gestionar órdenes de trabajo de un taller mecánico. La
 
 El archivo JSON permite persistencia entre reinicios del mismo servidor, no es una base de datos ni sincroniza distintas instalaciones. No se deben ingresar datos reales de clientes en esta demo. El historial de visitas y los precios de demostración no representan actividad ni tarifas reales de León Servicios.
 
-## Qué está proyectado
+## Límites y trabajo pendiente
 
-La migración a una base de datos administrada, copias de seguridad automatizadas, despliegue cloud y validación en operación real siguen pendientes. El archivo JSON es una solución local para el prototipo, no una alternativa de producción multiusuario.
+El despliegue en Render está configurado en `render.yaml`, pero requiere crear el servicio desde el Blueprint y completar las credenciales administrativas. El archivo JSON con disco persistente sirve para esta demo en una sola instancia; no reemplaza una base de datos administrada ni es una solución de producción multiusuario.
 
 ## Ejecutar
 
@@ -39,6 +39,14 @@ No se instalan dependencias npm. En desarrollo, si no se configuran credenciales
 El archivo `.env` permanece ignorado por Git. `.env.example` enumera las variables admitidas sin incluir valores. Node.js no carga `.env` automáticamente en este proyecto: define las variables en el entorno del proceso antes de iniciar el servidor.
 
 El servidor crea `data/ordenes.json` al iniciar la primera sesión administrativa; la ruta puede cambiarse con `ORDERS_FILE`. Respáldalo manualmente si necesitas conservar la información de la demo; no incluyas ese archivo en una entrega pública si contiene datos de clientes.
+
+## Desplegar en Render
+
+1. En Render, crea un **Blueprint** conectado a este repositorio y a la rama `main`; Render leerá `render.yaml`.
+2. Antes de iniciar el servicio, define `ADMIN_USER` y `ADMIN_PASSWORD` en la configuración del Blueprint. `SESSION_SECRET` se genera automáticamente.
+3. Al completar el despliegue, abre la URL `onrender.com` que Render asigne. `NODE_ENV=production` desactiva las credenciales de demostración.
+
+El Blueprint monta un disco persistente en `/var/data` y guarda allí `ordenes.json`, para conservar órdenes entre reinicios y despliegues. Render exige un servicio de pago para discos persistentes; revisa el costo que muestra Render antes de crear el servicio. El disco admite una sola instancia y los despliegues pueden tener una breve interrupción. Para uso multiusuario o datos reales, migra a una base de datos administrada y agrega respaldos adecuados.
 
 ## Asistente
 
