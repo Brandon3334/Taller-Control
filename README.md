@@ -1,24 +1,28 @@
 # TallerControl
 
-Demo universitaria para gestionar órdenes de trabajo de un taller mecánico y consultar patentes chilenas.
+Demo universitaria para gestionar órdenes de trabajo de un taller mecánico. La interfaz está en español y utiliza HTML, CSS y JavaScript vanilla; el backend usa únicamente módulos nativos de Node.js.
 
-## Descripción
+## Qué existe hoy
 
-TallerControl permite registrar órdenes de trabajo, conservarlas en el navegador, visualizarlas en el dashboard y consultar su seguimiento mediante un Tracker público. También incluye una demo de la API interna de patentes.
+- Panel administrativo con órdenes, estados, filtros y métricas cargadas desde el servidor.
+- Recepción de vehículos con validación de kilometraje entero no negativo y consulta de patentes.
+- API administrativa de órdenes: lectura, creación, actualización y restablecimiento, protegida con JWT.
+- Persistencia local del servidor en `data/ordenes.json`, fuera de la lista blanca de archivos públicos. En el primer inicio de sesión importa una vez los datos de demostración existentes en el navegador.
+- Tracker público consultado por patente y código de seguimiento. El servidor entrega solo campos necesarios para el cliente; RUT, teléfono, correo y nombre no se exponen.
+- API de patentes `GET /api/patentes?patente=BTKL42`, con catálogo local, caché y consulta Boostr opcional.
+- Inicio de sesión para el panel administrativo y sus APIs, mediante JWT HS256.
+- Asistente administrativo con consultas de reglas locales, sugerencias operativas, mantenciones referenciales y estimaciones de precios simuladas.
+- Lista blanca de archivos estáticos y sanitización de contexto en el servidor.
 
-La aplicación utiliza:
+El archivo JSON permite persistencia entre reinicios del mismo servidor, no es una base de datos ni sincroniza distintas instalaciones. No se deben ingresar datos reales de clientes en esta demo. El historial de visitas y los precios de demostración no representan actividad ni tarifas reales de León Servicios.
 
-- HTML, CSS y JavaScript vanilla.
-- Node.js con el módulo nativo `http`.
-- `localStorage` para la persistencia local de órdenes.
-- Catálogo local de demostración para consultas de patentes.
-- Integración opcional con Boostr desde el servidor.
+## Qué está proyectado
 
-No utiliza base de datos, autenticación, roles ni dependencias externas declaradas.
+La migración a una base de datos administrada, copias de seguridad automatizadas, despliegue cloud y validación en operación real siguen pendientes. El archivo JSON es una solución local para el prototipo, no una alternativa de producción multiusuario.
 
-## Ejecución
+## Ejecutar
 
-Requiere Node.js instalado. Desde la raíz del proyecto:
+Requiere Node.js con soporte para `fetch`, `AbortController` y `node:test`. Desde la raíz:
 
 ```powershell
 npm.cmd start
@@ -30,70 +34,30 @@ Abrir:
 - Tracker: http://localhost:3000/tracker.html
 - Demo API: http://localhost:3000/api-demo.html
 
-No se requiere API Key para utilizar el catálogo local de demostración.
+No se instalan dependencias npm. En desarrollo, si no se configuran credenciales administrativas, el servidor habilita credenciales de demostración y muestra una advertencia. Configura `ADMIN_USER`, `ADMIN_PASSWORD` y `SESSION_SECRET` en el entorno para el uso normal; producción no permite el acceso de demostración.
+
+El archivo `.env` permanece ignorado por Git. `.env.example` enumera las variables admitidas sin incluir valores. Node.js no carga `.env` automáticamente en este proyecto: define las variables en el entorno del proceso antes de iniciar el servidor.
+
+El servidor crea `data/ordenes.json` al iniciar la primera sesión administrativa; la ruta puede cambiarse con `ORDERS_FILE`. Respáldalo manualmente si necesitas conservar la información de la demo; no incluyas ese archivo en una entrega pública si contiene datos de clientes.
+
+## Asistente
+
+Las APIs administrativas de órdenes y las rutas `/api/asistente`, `/api/sugerencias` y `/api/precio-sugerido` requieren `Authorization: Bearer`. `GET /api/tracker` es público, pero busca una orden por patente y código de seguimiento y responde con una lista blanca de campos públicos. El modelo recibe la pregunta redactada y hechos agregados; no recibe patentes, notas, datos de contacto ni registros individuales de órdenes.
+
+Sin `LLM_API_KEY` y `LLM_MODEL`, o cuando la API no está disponible, responde el motor de reglas local. El modo generativo usa Anthropic Messages API por defecto y acepta `LLM_API_URL` para pruebas. Tiene timeout, cuotas en memoria y fallback a reglas. El modelo y las sugerencias son apoyo para el administrador, no decisiones automáticas.
+
+Las reglas calculan alertas con umbrales configurados en `assistant/rules.js`; los intervalos de mantención son referenciales y deben confirmarse en el manual del fabricante. El precio usa la mediana del historial simulado cuando hay suficientes registros, y de lo contrario el catálogo editable en `assistant/prices.js`. Todas las estimaciones están claramente marcadas como simuladas.
 
 ## API de patentes
 
-El endpoint interno es:
+La integración opcional utiliza `BOOSTR_API_KEY`, solo en el servidor. El endpoint mantiene normalización, caché en memoria, cuota diaria, timeout y fallback al catálogo local. No requiere autenticación para que la recepción y la demo existentes puedan usarlo.
 
-```text
-GET /api/patentes?patente=BTKL42
+## Pruebas
+
+Ejecuta la suite nativa:
+
+```powershell
+npm.cmd test
 ```
 
-El servidor normaliza la patente y devuelve únicamente datos públicos controlados. Las respuestas no incluyen propietarios ni otros datos personales.
-
-La integración externa opcional utiliza la variable de entorno `BOOSTR_API_KEY`, que debe permanecer únicamente en el entorno del servidor. Nunca se debe escribir en el código, frontend, respuestas, Git ni capturas.
-
-El servidor incluye:
-
-- Timeout de consulta externa.
-- Manejo de errores de red, JSON inválido y códigos HTTP de error.
-- Caché en memoria.
-- Límite preventivo diario de consultas externas.
-- Fallback al catálogo local.
-- Respuesta controlada para patentes no disponibles.
-
-## Órdenes de trabajo
-
-El formulario permite registrar:
-
-- Identificador único de OT.
-- Código de seguimiento independiente.
-- Datos del cliente y vehículo.
-- Patente normalizada.
-- Kilometraje entero no negativo.
-- Motivo de ingreso.
-- Estado inicial `Recepcionado`.
-- Bahía inicial `Por asignar`.
-- Historial inicial.
-
-Las órdenes se conservan en `localStorage`. El Tracker utiliza el almacenamiento local del navegador y no representa sincronización centralizada ni multiusuario.
-
-## Validaciones y optimización
-
-- Se rechazan kilometrajes decimales y negativos.
-- Se evita consultar dos veces consecutivas la misma patente durante la creación.
-- Las respuestas exitosas y los 404 controlados se reutilizan temporalmente.
-- Al cambiar la patente se invalidan los datos anteriores.
-- Las respuestas antiguas no se aplican a una patente diferente.
-
-## Estado de las pruebas
-
-Se comprobaron creación, persistencia, dashboard, detalle, validaciones, consulta de patentes, caché, fallback local, privacidad y compatibilidad general.
-
-También se realizaron nueve mediciones Lighthouse en modo Desktop sobre `localhost:3000`. Los resultados promedio fueron:
-
-| Pantalla | Performance | Accessibility | Best Practices | SEO | FCP | LCP | TBT | CLS | Speed Index |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Panel principal | 100 | 95 | 100 | 90 | 0,4 s | 0,4 s | 0 ms | 0,028 | 0,4 s |
-| Tracker público | 96,7 | 92 | 100 | 90 | 0,5 s | 0,5 s | 0 ms | 0,0007 | 4,3 s |
-| API Demo | 100 | 92 | 100 | 90 | 0,4 s | 0,4 s | 0 ms | 0,028 | 0,4 s |
-
-El Tracker presentó un valor atípico de Speed Index de 12,1 s en una medición; se conserva como observación para revisión futura. Estas mediciones corresponden exclusivamente al entorno local evaluado.
-
-## Historial principal
-
-- `cc4c8cc` — Corrección de consultas duplicadas de patentes.
-- `c73b93b` — Integración externa de patentes con fallback local.
-- `835e12e` — Implementación de creación de órdenes de trabajo.
-- `e920bf2` — Registro del estado inicial de TallerControl.
+Las pruebas cubren la lista blanca estática, autenticación administrativa, almacenamiento y actualización de órdenes, privacidad del Tracker, sanitización, reglas, precios, fallback del modelo y el endpoint de patentes.

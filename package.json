@@ -4,6 +4,7 @@
   "private": true,
   "description": "Demo universitaria de gestión de taller con consulta de patentes chilenas",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   }
 }
